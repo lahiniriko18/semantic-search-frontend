@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { RESULT_COUNT_OPTIONS } from "@/lib/api";
+import { MAX_QUERY_LENGTH, RESULT_COUNT_OPTIONS } from "@/lib/api";
 
 type SearchBarProps = {
   /** Texte courant de la barre de recherche (état contrôlé par le parent). */
@@ -55,6 +55,7 @@ export default function SearchBar({
           placeholder="Ex. : automobile propre"
           aria-label="Requête de recherche"
           autoComplete="off"
+          maxLength={MAX_QUERY_LENGTH}
           autoFocus
           className="h-14 w-full rounded-2xl border border-slate-200 bg-white pl-12 pr-4 text-base text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400"
         />

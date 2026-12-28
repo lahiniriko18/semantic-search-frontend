@@ -1,11 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import ComparisonToggle from "@/components/ComparisonToggle";
+import ComparisonView from "@/components/ComparisonView";
 import ExampleQueries from "@/components/ExampleQueries";
 import ResultList from "@/components/ResultList";
 import SearchBar from "@/components/SearchBar";
 import {
   API_URL,
+  ApiError,
+  compareSearches,
   MIN_QUERY_LENGTH,
   searchDocuments,
   type SearchResult,
@@ -21,16 +25,30 @@ import {
  * - error   : backend injoignable ou erreur HTTP
  */
 type SearchStatus =
-  | "idle"
-  | "loading"
-  | "success"
-  | "empty"
-  | "invalid"
-  | "error";
+  "idle" | "loading" | "success" | "empty" | "invalid" | "error";
 
 /** Détecte une annulation de requête (AbortController). */
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
+}
+
+type ErrorMessage = { title: string; detail: string };
+
+/** Distingue une erreur renvoyée par le serveur d'un serveur injoignable. */
+function getErrorMessage(error: unknown): ErrorMessage {
+  if (error instanceof ApiError) {
+    return { title: "La recherche a échoué", detail: error.message };
+  }
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return {
+      title: "Le serveur met trop de temps à répondre",
+      detail: "Réessayez dans quelques instants.",
+    };
+  }
+  return {
+    title: "Le serveur est injoignable, vérifiez que le backend tourne",
+    detail: `Impossible de contacter l'API à l'adresse ${API_URL}.`,
+  };
 }
 
 export default function Home() {
@@ -38,7 +56,13 @@ export default function Home() {
   const [resultCount, setResultCount] = useState(5);
   const [status, setStatus] = useState<SearchStatus>("idle");
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [isComparing, setIsComparing] = useState(false);
+  /** Résultats par mots-clés, ou null hors comparaison. */
+  const [keywordResults, setKeywordResults] = useState<SearchResult[] | null>(
+    null,
+  );
   const [duration, setDuration] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState<ErrorMessage | null>(null);
   /** Dernière requête réellement envoyée (sert à relancer si k change). */
   const [submittedQuery, setSubmittedQuery] = useState("");
 
@@ -54,58 +78,69 @@ export default function Home() {
    * Lance une recherche : valide la requête, annule la précédente,
    * appelle l'API et met à jour l'état de la page.
    */
-  const runSearch = useCallback(async (rawQuery: string, k: number) => {
-    const trimmed = rawQuery.trim();
+  const runSearch = useCallback(
+    async (rawQuery: string, k: number, compare: boolean) => {
+      const trimmed = rawQuery.trim();
 
-    // Validation locale : évite d'envoyer une requête qui renverrait un 422.
-    if (trimmed.length < MIN_QUERY_LENGTH) {
+      // Validation locale : évite d'envoyer une requête qui renverrait un 422.
+      if (trimmed.length < MIN_QUERY_LENGTH) {
+        abortRef.current?.abort();
+        setStatus("invalid");
+        setSubmittedQuery("");
+        setResults([]);
+        setDuration(null);
+        return;
+      }
+
+      // Annule la requête précédente pour éviter les résultats périmés.
       abortRef.current?.abort();
-      setStatus("invalid");
-      setResults([]);
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setStatus("loading");
       setDuration(null);
-      return;
-    }
+      setSubmittedQuery(trimmed);
 
-    // Annule la requête précédente pour éviter les résultats périmés.
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+      const startedAt = performance.now();
 
-    setStatus("loading");
-    setDuration(null);
-    setSubmittedQuery(trimmed);
+      try {
+        const { semantique, mots_cles: motsCles } = compare
+          ? await compareSearches(trimmed, k, controller.signal)
+          : {
+              semantique: await searchDocuments(trimmed, k, controller.signal),
+              mots_cles: null,
+            };
 
-    const startedAt = performance.now();
+        // La requête a été annulée entre-temps : on ignore la réponse.
+        if (controller.signal.aborted) return;
 
-    try {
-      const data = await searchDocuments(trimmed, k, controller.signal);
-
-      // La requête a été annulée entre-temps : on ignore la réponse.
-      if (controller.signal.aborted) return;
-
-      setResults(data);
-      setDuration(Math.round(performance.now() - startedAt));
-      setStatus(data.length > 0 ? "success" : "empty");
-    } catch (error) {
-      if (isAbortError(error)) return; // requête annulée volontairement
-      setResults([]);
-      setDuration(null);
-      setStatus("error");
-    }
-  }, []);
+        setResults(semantique);
+        setKeywordResults(motsCles);
+        setDuration(Math.round(performance.now() - startedAt));
+        setStatus(semantique.length > 0 ? "success" : "empty");
+      } catch (error) {
+        if (isAbortError(error)) return; // requête annulée volontairement
+        setResults([]);
+        setDuration(null);
+        setErrorMessage(getErrorMessage(error));
+        setStatus("error");
+      }
+    },
+    [],
+  );
 
   // Soumission depuis la barre de recherche.
   const handleSubmit = useCallback(() => {
-    void runSearch(query, resultCount);
-  }, [query, resultCount, runSearch]);
+    void runSearch(query, resultCount, isComparing);
+  }, [query, resultCount, isComparing, runSearch]);
 
   // Clic sur un exemple : remplit la barre puis lance la recherche.
   const handleExampleSelect = useCallback(
     (example: string) => {
       setQuery(example);
-      void runSearch(example, resultCount);
+      void runSearch(example, resultCount, isComparing);
     },
-    [resultCount, runSearch],
+    [resultCount, isComparing, runSearch],
   );
 
   // Changement du nombre de résultats : relance si une recherche est active.
@@ -113,16 +148,29 @@ export default function Home() {
     (count: number) => {
       setResultCount(count);
       if (submittedQuery.length >= MIN_QUERY_LENGTH) {
-        void runSearch(submittedQuery, count);
+        void runSearch(submittedQuery, count, isComparing);
       }
     },
-    [submittedQuery, runSearch],
+    [submittedQuery, isComparing, runSearch],
+  );
+
+  // Activation de la comparaison : relance si une recherche est active.
+  const handleComparisonChange = useCallback(
+    (compare: boolean) => {
+      setIsComparing(compare);
+      if (submittedQuery.length >= MIN_QUERY_LENGTH) {
+        void runSearch(submittedQuery, resultCount, compare);
+      }
+    },
+    [submittedQuery, resultCount, runSearch],
   );
 
   const isLoading = status === "loading";
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-10 sm:py-16">
+    <div
+      className={`mx-auto flex w-full flex-1 flex-col px-4 py-10 sm:py-16 ${isComparing ? "max-w-6xl" : "max-w-3xl"}`}
+    >
       <header className="text-center">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-slate-50">
           Recherche sémantique
@@ -142,6 +190,11 @@ export default function Home() {
           onResultCountChange={handleResultCountChange}
           isLoading={isLoading}
         />
+        <ComparisonToggle
+          checked={isComparing}
+          onChange={handleComparisonChange}
+          disabled={isLoading}
+        />
         <ExampleQueries onSelect={handleExampleSelect} disabled={isLoading} />
       </div>
 
@@ -154,11 +207,11 @@ export default function Home() {
           />
         )}
 
-        {status === "error" && (
+        {status === "error" && errorMessage && (
           <Message
             tone="error"
-            title="Le serveur est injoignable, vérifiez que le backend tourne"
-            detail={`Impossible de contacter l'API à l'adresse ${API_URL}.`}
+            title={errorMessage.title}
+            detail={errorMessage.detail}
           />
         )}
 
@@ -166,7 +219,7 @@ export default function Home() {
           status === "success" ||
           status === "empty") && (
           <>
-            {!isLoading && duration !== null && (
+            {!isLoading && duration !== null && keywordResults === null && (
               <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
                 {results.length} résultat{results.length > 1 ? "s" : ""} en{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">
@@ -174,14 +227,16 @@ export default function Home() {
                 </span>
               </p>
             )}
-            <ResultList results={results} isLoading={isLoading} />
+            {!isLoading && keywordResults !== null ? (
+              <ComparisonView
+                comparison={{ semantique: results, mots_cles: keywordResults }}
+              />
+            ) : (
+              <ResultList results={results} isLoading={isLoading} />
+            )}
           </>
         )}
       </section>
-
-      <footer className="mt-auto pt-10 text-center text-xs text-slate-400 dark:text-slate-600">
-        Backend : {API_URL}
-      </footer>
     </div>
   );
 }
