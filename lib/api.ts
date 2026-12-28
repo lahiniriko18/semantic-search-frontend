@@ -10,8 +10,17 @@
 export type SearchResult = {
   /** Contenu textuel du document. */
   texte: string;
-  /** Similarité cosinus entre 0 et 1 (plus c'est haut, plus c'est pertinent). */
+  /**
+   * Plus c'est haut, plus c'est pertinent : similarité cosinus (entre -1 et 1)
+   * en recherche sémantique, score BM25 (sans maximum) par mots-clés.
+   */
   score: number;
+};
+
+/** Résultats d'une même requête avec les deux méthodes de recherche. */
+export type SearchComparison = {
+  semantique: SearchResult[];
+  mots_cles: SearchResult[];
 };
 
 /**
@@ -20,10 +29,16 @@ export type SearchResult = {
  * (voir `.env.local`). Une valeur par défaut est fournie pour le développement.
  */
 export const API_URL: string =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 /** Longueur minimale acceptée par l'API pour la requête `q`. */
 export const MIN_QUERY_LENGTH = 2;
+
+/** Longueur maximale acceptée par l'API pour la requête `q`. */
+export const MAX_QUERY_LENGTH = 500;
+
+/** Délai au-delà duquel une requête sans réponse est abandonnée. */
+const REQUEST_TIMEOUT_MS = 15_000;
 
 /** Nombre de résultats proposés par le sélecteur. */
 export const RESULT_COUNT_OPTIONS = [3, 5, 10] as const;
@@ -40,21 +55,49 @@ export class ApiError extends Error {
   }
 }
 
+function isSearchResult(value: unknown): value is SearchResult {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "texte" in value &&
+    typeof value.texte === "string" &&
+    "score" in value &&
+    typeof value.score === "number"
+  );
+}
+
+function isSearchResultList(value: unknown): value is SearchResult[] {
+  return Array.isArray(value) && value.every(isSearchResult);
+}
+
+function isSearchComparison(value: unknown): value is SearchComparison {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "semantique" in value &&
+    isSearchResultList(value.semantique) &&
+    "mots_cles" in value &&
+    isSearchResultList(value.mots_cles)
+  );
+}
+
 /**
- * Interroge le backend : `GET /search?q=...&k=...`.
+ * Envoie une requête `GET <path>?q=...&k=...` et vérifie la réponse.
  *
  * @param q      Requête en langage naturel (2 caractères minimum).
  * @param k      Nombre de résultats souhaités.
  * @param signal Signal d'annulation permettant d'ignorer une requête périmée.
- * @returns La liste des documents les plus proches par le sens.
  * @throws {ApiError} Si le serveur répond avec un code d'erreur ou une réponse invalide.
  */
-export async function searchDocuments(
+async function fetchResults<T>(
+  path: string,
+  isValid: (value: unknown) => value is T,
   q: string,
   k: number,
   signal?: AbortSignal,
-): Promise<SearchResult[]> {
-  const url = new URL("/search", API_URL);
+): Promise<T> {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const url = new URL(path, API_URL);
   url.searchParams.set("q", q);
   url.searchParams.set("k", String(k));
 
@@ -62,7 +105,7 @@ export async function searchDocuments(
   const response = await fetch(url.toString(), {
     method: "GET",
     headers: { Accept: "application/json" },
-    signal,
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
 
   if (!response.ok) {
@@ -74,10 +117,27 @@ export async function searchDocuments(
 
   const data: unknown = await response.json();
 
-  // Vérification minimale de la forme de la réponse.
-  if (!Array.isArray(data)) {
-    throw new ApiError("Réponse invalide du serveur (tableau attendu).");
+  if (!isValid(data)) {
+    throw new ApiError("Le serveur a renvoyé une réponse invalide.");
   }
 
-  return data as SearchResult[];
+  return data;
+}
+
+/** Renvoie les documents les plus proches par le sens. */
+export function searchDocuments(
+  q: string,
+  k: number,
+  signal?: AbortSignal,
+): Promise<SearchResult[]> {
+  return fetchResults("/search", isSearchResultList, q, k, signal);
+}
+
+/** Renvoie les résultats sémantiques et ceux par mots-clés. */
+export function compareSearches(
+  q: string,
+  k: number,
+  signal?: AbortSignal,
+): Promise<SearchComparison> {
+  return fetchResults("/compare", isSearchComparison, q, k, signal);
 }

@@ -48,7 +48,8 @@ function getScoreTone(score: number): ScoreTone {
 
 /** Carte présentant un document, son rang et son score. */
 export default function ResultCard({ result, rank }: ResultCardProps) {
-  const percent = Math.round(result.score * 100);
+  // Une similarité cosinus peut être négative.
+  const percent = Math.min(100, Math.max(0, Math.round(result.score * 100)));
   const tone = getScoreTone(result.score);
 
   return (

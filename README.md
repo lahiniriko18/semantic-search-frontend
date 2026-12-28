@@ -10,6 +10,7 @@ L'utilisateur tape une recherche en langage naturel (ex. « automobile propre »
 
 - Barre de recherche (bouton ou touche Entrée)
 - Choix du nombre de résultats (3, 5 ou 10)
+- Comparaison côte à côte avec une recherche par mots-clés (case à cocher)
 - Exemples de requêtes cliquables
 - Résultats sous forme de cartes avec rang, texte, score en pourcentage et barre de progression
 - Badge de couleur selon le score (vert, orange, gris)
