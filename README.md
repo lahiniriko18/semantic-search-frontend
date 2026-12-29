@@ -16,6 +16,7 @@ L'utilisateur tape une recherche en langage naturel (ex. « automobile propre »
 - Badge de couleur selon le score (vert, orange, gris)
 - Temps de réponse affiché en millisecondes
 - États gérés : chargement, aucun résultat, erreur réseau, requête trop courte
+- Animation SVG du parcours d'une recherche : requête, sens, texte le plus proche (figée si le système réduit les animations)
 - Design responsive, mode sombre automatique
 
 ## Architecture
