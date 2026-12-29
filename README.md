@@ -109,6 +109,10 @@ npm start
 | `npm start` | Lance la version compilée |
 | `npm run lint` | Vérifie le code |
 
+## Intégration continue
+
+À chaque pull request, et à chaque push sur `main` ou `develop`, GitHub Actions lance le lint, la vérification des types et le build (`.github/workflows/ci.yml`).
+
 ## Exemples de requêtes à tester
 
 - automobile propre
