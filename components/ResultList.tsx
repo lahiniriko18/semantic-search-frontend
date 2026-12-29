@@ -6,13 +6,19 @@ type ResultListProps = {
   results: SearchResult[];
   /** Vrai pendant le chargement : affiche des squelettes. */
   isLoading: boolean;
+  /** Requête à associer aux avis ; sans elle, aucun avis n'est demandé. */
+  feedbackQuery?: string;
 };
 
 /** Nombre de cartes « squelette » affichées pendant le chargement. */
 const SKELETON_COUNT = 3;
 
 /** Liste des résultats, avec état de chargement et état vide. */
-export default function ResultList({ results, isLoading }: ResultListProps) {
+export default function ResultList({
+  results,
+  isLoading,
+  feedbackQuery,
+}: ResultListProps) {
   if (isLoading) {
     return (
       <div className="flex flex-col gap-4" aria-busy="true" aria-live="polite">
@@ -39,8 +45,12 @@ export default function ResultList({ results, isLoading }: ResultListProps) {
   return (
     <ol className="flex flex-col gap-4">
       {results.map((result, index) => (
-        <li key={`${index}-${result.texte.slice(0, 24)}`}>
-          <ResultCard result={result} rank={index + 1} />
+        <li key={`${feedbackQuery}-${result.id}`}>
+          <ResultCard
+            result={result}
+            rank={index + 1}
+            feedbackQuery={feedbackQuery}
+          />
         </li>
       ))}
     </ol>

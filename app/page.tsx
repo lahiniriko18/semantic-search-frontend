@@ -231,7 +231,19 @@ export default function Home() {
                 comparison={{ semantique: results, mots_cles: keywordResults }}
               />
             ) : (
-              <ResultList results={results} isLoading={isLoading} />
+              <>
+                <ResultList
+                  results={results}
+                  isLoading={isLoading}
+                  feedbackQuery={submittedQuery}
+                />
+                {status === "success" && (
+                  <p className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Vos avis et la requête associée sont enregistrés pour
+                    améliorer le classement.
+                  </p>
+                )}
+              </>
             )}
           </>
         )}

@@ -1,3 +1,4 @@
+import FeedbackButtons from "@/components/FeedbackButtons";
 import type { SearchResult } from "@/lib/api";
 
 type ResultCardProps = {
@@ -5,6 +6,8 @@ type ResultCardProps = {
   result: SearchResult;
   /** Rang du résultat (1 = plus pertinent). */
   rank: number;
+  /** Requête à associer aux avis ; sans elle, aucun avis n'est demandé. */
+  feedbackQuery?: string;
 };
 
 /** Seuils de couleur pour l'interprétation du score de similarité. */
@@ -47,7 +50,11 @@ function getScoreTone(score: number): ScoreTone {
 }
 
 /** Carte présentant un document, son rang et son score. */
-export default function ResultCard({ result, rank }: ResultCardProps) {
+export default function ResultCard({
+  result,
+  rank,
+  feedbackQuery,
+}: ResultCardProps) {
   // Une similarité cosinus peut être négative.
   const percent = Math.min(100, Math.max(0, Math.round(result.score * 100)));
   const tone = getScoreTone(result.score);
@@ -75,13 +82,17 @@ export default function ResultCard({ result, rank }: ResultCardProps) {
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label={`Score de similarité : ${percent}%`}
+        aria-label={`Score de pertinence : ${percent}%`}
       >
         <div
           className={`h-full rounded-full transition-all duration-500 ${tone.barClass}`}
           style={{ width: `${percent}%` }}
         />
       </div>
+
+      {feedbackQuery && (
+        <FeedbackButtons query={feedbackQuery} documentId={result.id} />
+      )}
     </article>
   );
 }
