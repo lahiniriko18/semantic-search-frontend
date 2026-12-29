@@ -16,6 +16,7 @@ L'utilisateur tape une recherche en langage naturel (ex. « automobile propre »
 - Badge de couleur selon le score (vert, orange, gris)
 - Temps de réponse affiché en millisecondes
 - États gérés : chargement, aucun résultat, erreur réseau, requête trop courte
+- Animation SVG du parcours d'une recherche : requête, sens, texte le plus proche (figée si le système réduit les animations)
 - Design responsive, mode sombre automatique
 
 ## Architecture
@@ -107,6 +108,10 @@ npm start
 | `npm run build` | Compilation de production |
 | `npm start` | Lance la version compilée |
 | `npm run lint` | Vérifie le code |
+
+## Intégration continue
+
+À chaque pull request, et à chaque push sur `main` ou `develop`, GitHub Actions lance le lint, la vérification des types et le build (`.github/workflows/ci.yml`).
 
 ## Exemples de requêtes à tester
 

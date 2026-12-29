@@ -25,3 +25,218 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
+
+/* Titre animé (SemanticHero). */
+.hero-title {
+  stroke-width: 1;
+  stroke-opacity: 0;
+  stroke-dasharray: 240;
+  animation: hero-draw 2s ease-out both;
+}
+
+@keyframes hero-draw {
+  from {
+    stroke-dashoffset: 240;
+    stroke-opacity: 1;
+    fill-opacity: 0;
+  }
+  60% {
+    stroke-opacity: 1;
+    fill-opacity: 0;
+  }
+  to {
+    stroke-dashoffset: 0;
+    stroke-opacity: 0;
+    fill-opacity: 1;
+  }
+}
+
+/*
+ * Parcours d'une recherche (SearchFlow). Toutes les étapes partagent la durée
+ * de la scène : leur ordre se règle uniquement avec les pourcentages.
+ * Les styles hors animation correspondent à l'image finale, affichée telle
+ * quelle si le système demande de réduire les animations.
+ */
+.flow-scene {
+  --flow-duration: 6s;
+  animation: flow-scene var(--flow-duration) linear both;
+}
+
+.flow-query-path,
+.flow-branch {
+  stroke-dasharray: 1;
+}
+
+.flow-query-path {
+  animation: flow-draw-query var(--flow-duration) ease-in-out both;
+}
+
+.flow-branch {
+  animation: flow-draw-branch var(--flow-duration) ease-out both;
+}
+
+.flow-query {
+  animation: flow-query var(--flow-duration) ease-out both;
+}
+
+.flow-traveler {
+  opacity: 0;
+  offset-rotate: 0deg;
+  animation: flow-travel var(--flow-duration) ease-in-out both;
+}
+
+.flow-ring,
+.flow-bar,
+.flow-match {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.flow-ring {
+  opacity: 0;
+  animation: flow-ring var(--flow-duration) ease-out both;
+}
+
+.flow-bar {
+  animation: flow-bar var(--flow-duration) ease-out both;
+}
+
+.flow-candidate {
+  animation: flow-candidate var(--flow-duration) ease-out both;
+}
+
+.flow-match {
+  transform-origin: left center;
+  animation: flow-match var(--flow-duration) ease-out both;
+}
+
+.flow-rejected {
+  opacity: 0.4;
+}
+
+@keyframes flow-scene {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  95% {
+    opacity: 1;
+  }
+}
+
+@keyframes flow-query {
+  0% {
+    transform: translateY(-12px);
+  }
+  8%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes flow-draw-query {
+  0%,
+  12% {
+    stroke-dashoffset: 1;
+  }
+  34%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes flow-travel {
+  0%,
+  12% {
+    offset-distance: 0%;
+    transform: scale(1);
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 1;
+  }
+  36%,
+  100% {
+    offset-distance: 100%;
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+
+@keyframes flow-ring {
+  0%,
+  34% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  36% {
+    opacity: 0.8;
+  }
+  50%,
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@keyframes flow-bar {
+  0%,
+  34% {
+    transform: scaleY(0.1);
+  }
+  42% {
+    transform: scaleY(1.25);
+  }
+  47%,
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes flow-draw-branch {
+  0%,
+  44% {
+    stroke-dashoffset: 1;
+  }
+  58%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes flow-candidate {
+  0%,
+  54% {
+    opacity: 0;
+  }
+  62%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes flow-match {
+  0%,
+  62% {
+    transform: scale(1);
+  }
+  68% {
+    transform: scale(1.08);
+  }
+  74%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-title,
+  .flow-scene,
+  .flow-scene * {
+    animation: none;
+  }
+}

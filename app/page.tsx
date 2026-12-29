@@ -6,6 +6,7 @@ import ComparisonView from "@/components/ComparisonView";
 import ExampleQueries from "@/components/ExampleQueries";
 import ResultList from "@/components/ResultList";
 import SearchBar from "@/components/SearchBar";
+import SemanticHero from "@/components/SemanticHero";
 import {
   API_URL,
   ApiError,
@@ -172,9 +173,7 @@ export default function Home() {
       className={`mx-auto flex w-full flex-1 flex-col px-4 py-10 sm:py-16 ${isComparing ? "max-w-6xl" : "max-w-3xl"}`}
     >
       <header className="text-center">
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-slate-50">
-          Recherche sémantique
-        </h1>
+        <SemanticHero />
         <p className="mx-auto mt-3 max-w-xl text-base text-slate-600 dark:text-slate-400">
           Posez votre question en langage naturel : le moteur compare le sens de
           votre requête et renvoie les documents les plus proches.
