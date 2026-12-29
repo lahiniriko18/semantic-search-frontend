@@ -8,11 +8,14 @@
 
 /** Document renvoyé par le moteur de recherche sémantique. */
 export type SearchResult = {
+  /** Identifiant du document. */
+  id: number;
   /** Contenu textuel du document. */
   texte: string;
   /**
-   * Plus c'est haut, plus c'est pertinent : similarité cosinus (entre -1 et 1)
-   * en recherche sémantique, score BM25 (sans maximum) par mots-clés.
+   * Plus c'est haut, plus c'est pertinent : probabilité (entre 0 et 1) avec le
+   * classement appris, similarité cosinus (entre -1 et 1) en recherche
+   * sémantique, score BM25 (sans maximum) par mots-clés.
    */
   score: number;
 };
@@ -59,6 +62,8 @@ function isSearchResult(value: unknown): value is SearchResult {
   return (
     typeof value === "object" &&
     value !== null &&
+    "id" in value &&
+    typeof value.id === "number" &&
     "texte" in value &&
     typeof value.texte === "string" &&
     "score" in value &&
@@ -124,7 +129,7 @@ async function fetchResults<T>(
   return data;
 }
 
-/** Renvoie les documents les plus proches par le sens. */
+/** Renvoie les documents les plus pertinents. */
 export function searchDocuments(
   q: string,
   k: number,
@@ -140,4 +145,24 @@ export function compareSearches(
   signal?: AbortSignal,
 ): Promise<SearchComparison> {
   return fetchResults("/compare", isSearchComparison, q, k, signal);
+}
+
+/** Enregistre l'avis d'un utilisateur sur un résultat. */
+export async function sendFeedback(
+  query: string,
+  documentId: number,
+  isUseful: boolean,
+): Promise<void> {
+  const response = await fetch(new URL("/feedback", API_URL).toString(), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ q: query, id: documentId, utile: isUseful }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new ApiError(
+      `Le serveur a répondu avec le code HTTP ${response.status}.`,
+      response.status,
+    );
+  }
 }
