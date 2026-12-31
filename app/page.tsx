@@ -1,175 +1,68 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import ComparisonToggle from "@/components/ComparisonToggle";
 import ComparisonView from "@/components/ComparisonView";
 import ExampleQueries from "@/components/ExampleQueries";
 import ResultList from "@/components/ResultList";
 import SearchBar from "@/components/SearchBar";
-import {
-  API_URL,
-  ApiError,
-  compareSearches,
-  MIN_QUERY_LENGTH,
-  searchDocuments,
-  type SearchResult,
-} from "@/lib/api";
-
-/**
- * États possibles de la page.
- * - idle    : aucune recherche lancée
- * - loading : requête en cours
- * - success : résultats trouvés
- * - empty   : recherche terminée sans résultat
- * - invalid : requête trop courte (validation locale)
- * - error   : backend injoignable ou erreur HTTP
- */
-type SearchStatus =
-  "idle" | "loading" | "success" | "empty" | "invalid" | "error";
-
-/** Détecte une annulation de requête (AbortController). */
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}
-
-type ErrorMessage = { title: string; detail: string };
-
-/** Distingue une erreur renvoyée par le serveur d'un serveur injoignable. */
-function getErrorMessage(error: unknown): ErrorMessage {
-  if (error instanceof ApiError) {
-    return { title: "La recherche a échoué", detail: error.message };
-  }
-  if (error instanceof Error && error.name === "TimeoutError") {
-    return {
-      title: "Le serveur met trop de temps à répondre",
-      detail: "Réessayez dans quelques instants.",
-    };
-  }
-  return {
-    title: "Le serveur est injoignable, vérifiez que le backend tourne",
-    detail: `Impossible de contacter l'API à l'adresse ${API_URL}.`,
-  };
-}
+import { useSearch } from "@/hooks/useSearch";
+import { MIN_QUERY_LENGTH, RESULT_COUNT_OPTIONS } from "@/lib/api";
 
 export default function Home() {
-  const [query, setQuery] = useState("");
-  const [resultCount, setResultCount] = useState(5);
-  const [status, setStatus] = useState<SearchStatus>("idle");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [isComparing, setIsComparing] = useState(false);
-  /** Résultats par mots-clés, ou null hors comparaison. */
-  const [keywordResults, setKeywordResults] = useState<SearchResult[] | null>(
-    null,
-  );
-  const [duration, setDuration] = useState<number | null>(null);
-  const [errorMessage, setErrorMessage] = useState<ErrorMessage | null>(null);
-  /** Dernière requête réellement envoyée (sert à relancer si k change). */
-  const [submittedQuery, setSubmittedQuery] = useState("");
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const resultsRef = useRef<HTMLElement>(null);
 
-  /** Référence vers la requête en cours, pour pouvoir l'annuler. */
-  const abortRef = useRef<AbortController | null>(null);
+  // Initialiser depuis l'URL si des paramètres sont présents.
+  const initialQ = searchParams.get("q") ?? "";
+  const initialK = Number(searchParams.get("k")) || 5;
+  const initialCompare = searchParams.get("compare") === "1";
 
-  // Annule la requête en cours si le composant est démonté.
+  const search = useSearch({
+    initialQuery: initialQ,
+    initialResultCount: RESULT_COUNT_OPTIONS.includes(initialK as 3 | 5 | 10)
+      ? initialK
+      : 5,
+    initialComparing: initialCompare,
+  });
+
+  // Lancer la recherche au montage si l'URL contient une requête.
+  const hasBootedRef = useRef(false);
   useEffect(() => {
-    return () => abortRef.current?.abort();
+    if (!hasBootedRef.current && initialQ.length >= MIN_QUERY_LENGTH) {
+      hasBootedRef.current = true;
+      search.handleSubmit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /**
-   * Lance une recherche : valide la requête, annule la précédente,
-   * appelle l'API et met à jour l'état de la page.
-   */
-  const runSearch = useCallback(
-    async (rawQuery: string, k: number, compare: boolean) => {
-      const trimmed = rawQuery.trim();
+  // Synchroniser l'URL quand une recherche aboutit.
+  useEffect(() => {
+    if (
+      search.status === "success" ||
+      search.status === "empty"
+    ) {
+      const params = new URLSearchParams();
+      params.set("q", search.submittedQuery);
+      params.set("k", String(search.resultCount));
+      if (search.isComparing) params.set("compare", "1");
+      router.replace(`?${params.toString()}`, { scroll: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search.status, search.submittedQuery, search.resultCount, search.isComparing]);
 
-      // Validation locale : évite d'envoyer une requête qui renverrait un 422.
-      if (trimmed.length < MIN_QUERY_LENGTH) {
-        abortRef.current?.abort();
-        setStatus("invalid");
-        setSubmittedQuery("");
-        setResults([]);
-        setDuration(null);
-        return;
-      }
-
-      // Annule la requête précédente pour éviter les résultats périmés.
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      setStatus("loading");
-      setDuration(null);
-      setSubmittedQuery(trimmed);
-
-      const startedAt = performance.now();
-
-      try {
-        const { semantique, mots_cles: motsCles } = compare
-          ? await compareSearches(trimmed, k, controller.signal)
-          : {
-              semantique: await searchDocuments(trimmed, k, controller.signal),
-              mots_cles: null,
-            };
-
-        // La requête a été annulée entre-temps : on ignore la réponse.
-        if (controller.signal.aborted) return;
-
-        setResults(semantique);
-        setKeywordResults(motsCles);
-        setDuration(Math.round(performance.now() - startedAt));
-        setStatus(semantique.length > 0 ? "success" : "empty");
-      } catch (error) {
-        if (isAbortError(error)) return; // requête annulée volontairement
-        setResults([]);
-        setDuration(null);
-        setErrorMessage(getErrorMessage(error));
-        setStatus("error");
-      }
-    },
-    [],
-  );
-
-  // Soumission depuis la barre de recherche.
-  const handleSubmit = useCallback(() => {
-    void runSearch(query, resultCount, isComparing);
-  }, [query, resultCount, isComparing, runSearch]);
-
-  // Clic sur un exemple : remplit la barre puis lance la recherche.
-  const handleExampleSelect = useCallback(
-    (example: string) => {
-      setQuery(example);
-      void runSearch(example, resultCount, isComparing);
-    },
-    [resultCount, isComparing, runSearch],
-  );
-
-  // Changement du nombre de résultats : relance si une recherche est active.
-  const handleResultCountChange = useCallback(
-    (count: number) => {
-      setResultCount(count);
-      if (submittedQuery.length >= MIN_QUERY_LENGTH) {
-        void runSearch(submittedQuery, count, isComparing);
-      }
-    },
-    [submittedQuery, isComparing, runSearch],
-  );
-
-  // Activation de la comparaison : relance si une recherche est active.
-  const handleComparisonChange = useCallback(
-    (compare: boolean) => {
-      setIsComparing(compare);
-      if (submittedQuery.length >= MIN_QUERY_LENGTH) {
-        void runSearch(submittedQuery, resultCount, compare);
-      }
-    },
-    [submittedQuery, resultCount, runSearch],
-  );
-
-  const isLoading = status === "loading";
+  // Scroll doux vers les résultats après une recherche.
+  useEffect(() => {
+    if (search.status === "success" || search.status === "empty") {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [search.status, search.submittedQuery]);
 
   return (
     <div
-      className={`mx-auto flex w-full flex-1 flex-col px-4 py-10 sm:py-16 ${isComparing ? "max-w-6xl" : "max-w-3xl"}`}
+      className={`mx-auto flex w-full flex-1 flex-col px-4 py-10 sm:py-16 ${search.isComparing ? "max-w-6xl" : "max-w-3xl"}`}
     >
       <header className="text-center">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-slate-50">
@@ -183,23 +76,26 @@ export default function Home() {
 
       <div className="mt-8 flex flex-col gap-4">
         <SearchBar
-          value={query}
-          onChange={setQuery}
-          onSubmit={handleSubmit}
-          resultCount={resultCount}
-          onResultCountChange={handleResultCountChange}
-          isLoading={isLoading}
+          value={search.query}
+          onChange={search.setQuery}
+          onSubmit={search.handleSubmit}
+          resultCount={search.resultCount}
+          onResultCountChange={search.handleResultCountChange}
+          isLoading={search.isLoading}
         />
         <ComparisonToggle
-          checked={isComparing}
-          onChange={handleComparisonChange}
-          disabled={isLoading}
+          checked={search.isComparing}
+          onChange={search.handleComparisonChange}
+          disabled={search.isLoading}
         />
-        <ExampleQueries onSelect={handleExampleSelect} disabled={isLoading} />
+        <ExampleQueries
+          onSelect={search.handleExampleSelect}
+          disabled={search.isLoading}
+        />
       </div>
 
-      <section className="mt-8" aria-live="polite">
-        {status === "invalid" && (
+      <section className="mt-8 scroll-mt-4" ref={resultsRef} aria-live="polite">
+        {search.status === "invalid" && (
           <Message
             tone="warning"
             title="Requête trop courte"
@@ -207,32 +103,39 @@ export default function Home() {
           />
         )}
 
-        {status === "error" && errorMessage && (
+        {search.status === "error" && search.errorMessage && (
           <Message
             tone="error"
-            title={errorMessage.title}
-            detail={errorMessage.detail}
+            title={search.errorMessage.title}
+            detail={search.errorMessage.detail}
           />
         )}
 
-        {(status === "loading" ||
-          status === "success" ||
-          status === "empty") && (
+        {(search.status === "loading" ||
+          search.status === "success" ||
+          search.status === "empty") && (
           <>
-            {!isLoading && duration !== null && keywordResults === null && (
-              <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
-                {results.length} résultat{results.length > 1 ? "s" : ""} en{" "}
-                <span className="font-medium text-slate-700 dark:text-slate-200">
-                  {duration} ms
-                </span>
-              </p>
-            )}
-            {!isLoading && keywordResults !== null ? (
+            {!search.isLoading &&
+              search.duration !== null &&
+              search.keywordResults === null && (
+                <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
+                  {search.results.length} résultat
+                  {search.results.length > 1 ? "s" : ""} en{" "}
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                    {search.duration} ms
+                  </span>
+                </p>
+              )}
+            {!search.isLoading && search.keywordResults !== null ? (
               <ComparisonView
-                comparison={{ semantique: results, mots_cles: keywordResults }}
+                comparison={{
+                  semantique: search.results,
+                  mots_cles: search.keywordResults,
+                }}
+                duration={search.duration}
               />
             ) : (
-              <ResultList results={results} isLoading={isLoading} />
+              <ResultList results={search.results} isLoading={search.isLoading} />
             )}
           </>
         )}
@@ -247,7 +150,6 @@ type MessageProps = {
   detail?: string;
 };
 
-/** Encadré de message (avertissement ou erreur). */
 function Message({ tone, title, detail }: MessageProps) {
   const toneClass =
     tone === "error"
