@@ -135,7 +135,3 @@ npm start
 ## Technologies
 
 Next.js (App Router), TypeScript, Tailwind CSS, `fetch` natif.
-
-## Auteurs
-
-Projet réalisé par : _(noms de l'équipe)_
